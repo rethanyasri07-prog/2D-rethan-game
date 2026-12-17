@@ -1,8 +1,8 @@
 :root {
   color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #11131b;
-  color: #f6f0e5;
+  background: #100d0b;
+  color: #f7e9d8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -25,8 +25,8 @@ body {
   place-items: center;
   overflow: hidden;
   background:
-    radial-gradient(ellipse at 50% 42%, rgb(56 37 37 / 42%), transparent 58%),
-    #11131b;
+    radial-gradient(ellipse at 74% 48%, rgb(123 57 23 / 20%), transparent 54%),
+    #100d0b;
 }
 
 .game-shell {
@@ -42,8 +42,8 @@ body {
   aspect-ratio: 8 / 5;
   border: 1px solid rgb(255 227 190 / 16%);
   border-radius: 12px;
-  background: #151721;
-  box-shadow: 0 24px 80px rgb(0 0 0 / 42%), 0 0 60px rgb(244 102 54 / 8%);
+  background: #100d0b;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 58%), 0 0 60px rgb(244 102 54 / 11%);
   outline: none;
   touch-action: manipulation;
 }
