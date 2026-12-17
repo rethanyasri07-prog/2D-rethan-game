@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#11131b">
+    <title>Ember Aperture</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="game-shell">
+      <canvas
+        id="game-canvas"
+        width="960"
+        height="600"
+        aria-label="Ember Aperture game"
+        aria-describedby="canvas-help"
+        tabindex="0"
+      >
+        Your browser does not support HTML5 Canvas.
+      </canvas>
+      <p class="canvas-help" id="canvas-help">
+        Use the mouse or touch to select an option. Use the arrow keys and Enter,
+        or Escape to pause and return.
+      </p>
+    </main>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>
