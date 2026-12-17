@@ -58,7 +58,10 @@ class LevelRegistry {
       throw new Error(`Level ${level.id} is already registered.`);
     }
 
-    this.levels.set(level.id, Object.freeze({ ...level }));
+    this.levels.set(
+      level.id,
+      Object.freeze(Object.assign(Object.create(Object.getPrototypeOf(level)), level))
+    );
   }
 
   get(id) {
@@ -229,6 +232,81 @@ class CanvasRenderer {
     ctx.fillRect(657, 500, 258, 22);
     ctx.fillStyle = "#8a5730";
     ctx.fillRect(654, 495, 264, 8);
+  }
+
+  drawIris(x, y, radius, rotation, opening, focus, time, aligned) {
+    const { context: ctx } = this;
+    const centerRadius = radius * (0.12 + opening * 0.64);
+    const bladeCount = 7;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.shadowColor = aligned ? "#ffd078" : "#f36a2d";
+    ctx.shadowBlur = aligned ? 24 : 12;
+    ctx.fillStyle = "#160e09";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.clip();
+    const fire = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+    fire.addColorStop(0, `rgba(255, 215, 120, ${0.42 + opening * 0.45})`);
+    fire.addColorStop(0.55, `rgba(246, 94, 31, ${0.28 + opening * 0.32})`);
+    fire.addColorStop(1, "rgba(102, 27, 12, 0.95)");
+    ctx.fillStyle = fire;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+    ctx.globalAlpha = 0.5 + focus * 0.4;
+    for (let index = 0; index < 4; index += 1) {
+      const flameX = Math.sin(time * 2.4 + index * 1.7) * radius * 0.4;
+      const flameHeight = radius * (0.38 + 0.08 * Math.sin(time * 4 + index));
+      ctx.fillStyle = index % 2 ? "#ff7a2d" : "#ffd078";
+      ctx.beginPath();
+      ctx.moveTo(flameX - radius * 0.16, radius * 0.58);
+      ctx.quadraticCurveTo(flameX - radius * 0.05, radius * 0.12, flameX, -flameHeight);
+      ctx.quadraticCurveTo(flameX + radius * 0.24, radius * 0.12, flameX + radius * 0.12, radius * 0.58);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    const bladeWidth = radius * 0.39;
+    for (let blade = 0; blade < bladeCount; blade += 1) {
+      const bladeAngle = rotation + blade * Math.PI * 2 / bladeCount + (1 - opening) * 0.42;
+      ctx.save();
+      ctx.rotate(bladeAngle);
+      const metal = ctx.createLinearGradient(centerRadius, -bladeWidth, radius, bladeWidth);
+      metal.addColorStop(0, "#bc7842");
+      metal.addColorStop(0.45, blade % 2 ? "#69432c" : "#8a5634");
+      metal.addColorStop(1, "#38241a");
+      ctx.fillStyle = metal;
+      ctx.strokeStyle = "rgba(255, 202, 143, 0.45)";
+      ctx.lineWidth = Math.max(0.8, radius * 0.018);
+      ctx.beginPath();
+      ctx.moveTo(centerRadius, -bladeWidth * 0.16);
+      ctx.bezierCurveTo(centerRadius + radius * 0.16, -bladeWidth * 0.52, radius * 0.76, -bladeWidth * 0.66, radius * 0.96, -bladeWidth * 0.34);
+      ctx.lineTo(radius * 0.98, bladeWidth * 0.3);
+      ctx.bezierCurveTo(radius * 0.74, bladeWidth * 0.62, centerRadius + radius * 0.18, bladeWidth * 0.5, centerRadius, bladeWidth * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = aligned ? "#ffd078" : "rgba(255, 190, 130, 0.9)";
+    ctx.lineWidth = Math.max(2, radius * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#2a1a12";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   drawAnvil() {
@@ -559,10 +637,151 @@ class AudioSystem {
 }
 
 const MECHANICAL_CONTROLS = Object.freeze({
-  aperture: Object.freeze({ x: 750, y: 505, radius: 40 }),
-  shutter: Object.freeze({ x: 890, top: 472, bottom: 548, hitWidth: 30 })
+  aperture: Object.freeze({ x: 730, y: 500, radius: 36 }),
+  focus: Object.freeze({ x: 822, y: 500, left: 788, right: 856 }),
+  shutter: Object.freeze({ x: 904, top: 478, bottom: 540, hitWidth: 30 })
 });
 const MECHANICAL_CONTROL_DOCK = Object.freeze({ x: 690, y: 420, width: 250, height: 160 });
+
+class CinderHearthLevel {
+  constructor() {
+    this.id = 1;
+    this.name = "Cinder Hearth";
+    this.description = "Align the living iris";
+    this.state = {
+      stage: 0,
+      feedback: "Turn the iris to find the hearth's true line.",
+      aligned: false,
+      holdTime: 0
+    };
+    this.targets = [
+      { rotation: 0.86, focus: 0.28 },
+      { rotation: 3.72, focus: 0.68 },
+      { rotation: 5.31, focus: 0.43 }
+    ];
+  }
+
+  reset(game) {
+    this.state.stage = 0;
+    this.state.feedback = "Turn the iris to find the hearth's true line.";
+    this.state.aligned = false;
+    this.state.holdTime = 0;
+    game.setApertureRotation(0);
+    game.setShutterOpening(0.18);
+    game.setFocus(0.5);
+  }
+
+  update(deltaSeconds, input, game) {
+    const target = this.targets[this.state.stage];
+    if (!target) return;
+
+    const angleError = Math.abs(Math.atan2(
+      Math.sin(game.mechanics.apertureRotation - target.rotation),
+      Math.cos(game.mechanics.apertureRotation - target.rotation)
+    ));
+    const focusError = Math.abs(game.mechanics.focus - target.focus);
+    const rotationAligned = angleError <= 0.12;
+    const focusAligned = focusError <= 0.045;
+    const irisOpen = game.mechanics.shutterOpening >= 0.78;
+    this.state.aligned = rotationAligned && focusAligned && irisOpen;
+
+    if (this.state.aligned) {
+      this.state.holdTime += deltaSeconds;
+      this.state.feedback = this.state.holdTime >= 0.35
+        ? "HEARTH ALIGNED — aperture stabilized."
+        : "Hold steady... the ember is catching.";
+      if (this.state.holdTime >= 0.8) {
+        this.state.stage += 1;
+        this.state.holdTime = 0;
+        this.state.aligned = false;
+        if (this.state.stage >= this.targets.length) {
+          game.completeLevel();
+          return;
+        }
+        game.setShutterOpening(0.18);
+        this.state.feedback = "A new resonance — tune the iris again.";
+      }
+      return;
+    }
+
+    this.state.holdTime = 0;
+    if (!rotationAligned) {
+      this.state.feedback = angleError < 0.5
+        ? "Almost there — make a fine rotation."
+        : "Rotate the iris toward the hearth's mark.";
+    } else if (!focusAligned) {
+      this.state.feedback = game.mechanics.focus < target.focus
+        ? "Focus is too soft — raise the focus."
+        : "Focus is too tight — lower the focus.";
+    } else {
+      this.state.feedback = "Alignment found — open the iris to catch the ember.";
+    }
+  }
+
+  render(renderer, game) {
+    const target = this.targets[this.state.stage];
+    const { context: ctx } = renderer;
+    const mechanics = game.mechanics;
+    const focusError = target ? Math.abs(mechanics.focus - target.focus) : 0;
+    const focusAccuracy = Math.round(Math.max(0, 1 - focusError / 0.3) * 100);
+
+    renderer.fillRoundRect(38, 42, 390, 202, 16, "rgba(12, 9, 7, 0.84)");
+    renderer.text("CINDER HEARTH", 64, 72, {
+      size: 12, color: Palette.ember, weight: 750, align: "left", tracking: 2
+    });
+    renderer.text(`RESONANCE ${Math.min(this.state.stage + 1, this.targets.length)} / ${this.targets.length}`, 64, 105, {
+      size: 20, color: Palette.text, weight: 700, align: "left", tracking: 1
+    });
+    renderer.text("Match the iris angle and focus, then open it.", 64, 137, {
+      size: 12, color: Palette.muted, align: "left"
+    });
+    renderer.text(this.state.feedback, 64, 174, {
+      size: 12,
+      color: this.state.aligned ? "#ffd078" : Palette.text,
+      weight: this.state.aligned ? 700 : 500,
+      align: "left"
+    });
+    renderer.text(`FOCUS ACCURACY  ${focusAccuracy}%`, 64, 211, {
+      size: 11,
+      color: focusAccuracy >= 90 ? "#ffd078" : Palette.muted,
+      weight: 650,
+      align: "left",
+      tracking: 0.5
+    });
+
+    const aperture = { x: 785, y: 325, radius: 73 };
+    const beamStrength = Math.max(0, (mechanics.shutterOpening - 0.18) / 0.82);
+    ctx.save();
+    ctx.globalAlpha = beamStrength * (this.state.aligned ? 0.72 : 0.36);
+    const beam = ctx.createLinearGradient(aperture.x - aperture.radius, aperture.y, 512, 420);
+    beam.addColorStop(0, "rgba(255, 202, 104, 0.72)");
+    beam.addColorStop(0.55, "rgba(255, 116, 44, 0.25)");
+    beam.addColorStop(1, "rgba(255, 93, 33, 0)");
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(aperture.x - aperture.radius, aperture.y - aperture.radius * 0.72);
+    ctx.lineTo(504, 356);
+    ctx.lineTo(504, 445);
+    ctx.lineTo(aperture.x - aperture.radius, aperture.y + aperture.radius * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    renderer.drawIris(
+      aperture.x,
+      aperture.y,
+      aperture.radius,
+      mechanics.apertureRotation,
+      mechanics.shutterOpening,
+      mechanics.focus,
+      game.lastTime / 1000,
+      this.state.aligned
+    );
+    renderer.text("CINDER-HEARTH IRIS", aperture.x, 225, {
+      size: 10, color: Palette.ember, weight: 700, tracking: 1
+    });
+  }
+}
 
 class InputSystem {
   constructor(canvas, renderer, game) {
@@ -608,14 +827,19 @@ class InputSystem {
     ) : 0;
     const rotationAxis = active ? axis(activeInput("KeyE"), activeInput("KeyQ")) : 0;
     const shutterAxis = active ? axis(activeInput("KeyX"), activeInput("KeyZ")) : 0;
+    const focusAxis = active ? axis(activeInput("KeyC"), activeInput("KeyV")) : 0;
     const rotationDelta = rotationAxis * 2.4 * deltaSeconds;
     const shutterDelta = shutterAxis * 0.8 * deltaSeconds;
+    const focusDelta = focusAxis * 0.55 * deltaSeconds;
 
     if (rotationDelta) {
-      this.game.setApertureRotation(this.game.mechanics.apertureRotation + rotationDelta);
+      this.game.setApertureRotation(this.game.mechanics.apertureRotationTarget + rotationDelta);
     }
     if (shutterDelta) {
-      this.game.setShutterOpening(this.game.mechanics.shutterOpening + shutterDelta);
+      this.game.setShutterOpening(this.game.mechanics.shutterTarget + shutterDelta);
+    }
+    if (focusDelta) {
+      this.game.setFocus(this.game.mechanics.focusTarget + focusDelta);
     }
 
     const state = {
@@ -627,6 +851,8 @@ class InputSystem {
       rotationDelta,
       shutterAxis,
       shutterDelta,
+      focusAxis,
+      focusDelta,
       interactPressed: pressed.has("Space") || pressed.has("Enter"),
       pointer: Object.freeze({ ...this.pointer }),
       apertureRotation: this.game.mechanics.apertureRotation,
@@ -746,6 +972,13 @@ class InputSystem {
     ) {
       return "shutter";
     }
+    const focus = MECHANICAL_CONTROLS.focus;
+    if (
+      Math.abs(point.x - focus.x) <= Math.max(14, 18 / cssScaleX) &&
+      Math.abs(point.y - focus.y) <= Math.max(16, 20 / cssScaleY)
+    ) {
+      return "focus";
+    }
     return null;
   }
 
@@ -769,6 +1002,10 @@ class InputSystem {
       const { top, bottom } = MECHANICAL_CONTROLS.shutter;
       const progress = Math.max(0, Math.min(1, (point.y - top) / (bottom - top)));
       this.game.setShutterOpening(1 - progress);
+    } else if (this.dragControl === "focus") {
+      const { left, right } = MECHANICAL_CONTROLS.focus;
+      const progress = Math.max(0, Math.min(1, (point.x - left) / (right - left)));
+      this.game.setFocus(progress);
     }
   }
 
@@ -820,7 +1057,7 @@ class InputSystem {
     return [
       "KeyW", "KeyA", "KeyS", "KeyD",
       "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-      "KeyQ", "KeyE", "KeyZ", "KeyX", "Space", "Enter"
+      "KeyQ", "KeyE", "KeyZ", "KeyX", "KeyC", "KeyV", "Space", "Enter"
     ].includes(code);
   }
 
@@ -839,10 +1076,15 @@ class Game {
     this.renderer = new CanvasRenderer(canvas, VIEW_WIDTH, VIEW_HEIGHT);
     this.states = new StateManager(GameState.MENU);
     this.levels = new LevelRegistry();
+    this.levels.register(new CinderHearthLevel());
     this.currentLevel = null;
     this.mechanics = {
       apertureRotation: 0,
-      shutterOpening: 1
+      apertureRotationTarget: 0,
+      shutterOpening: 1,
+      shutterTarget: 1,
+      focus: 0.5,
+      focusTarget: 0.5
     };
     this.audio = new AudioSystem();
     this.notice = "";
@@ -865,6 +1107,7 @@ class Game {
     const playing = this.states.current === GameState.PLAYING;
     const input = this.input.update(deltaSeconds, playing);
     if (playing && this.currentLevel) {
+      this.updateMechanics(deltaSeconds);
       if (input.interactPressed) this.interactNearest();
       this.currentLevel.update(deltaSeconds, input, this);
     }
@@ -978,7 +1221,7 @@ class Game {
       align: "left",
       tracking: 1
     });
-    this.renderer.text("WASD / ARROWS  MOVE     ESC  PAUSE", 548, 565, {
+    this.renderer.text("Q/E ROTATE   V/C FOCUS   Z/X OPEN", 548, 565, {
       size: 10,
       color: "rgba(225, 190, 160, 0.72)",
       align: "right",
@@ -1043,10 +1286,10 @@ class Game {
     });
 
     const instructions = [
-      ["MOVE", "Use WASD or the arrow keys to move through a level."],
-      ["APERTURE", "Hold Q / E to rotate left / right, or drag the dial."],
-      ["SHUTTER", "Hold Z / X to close / open, or drag the slider."],
-      ["INTERACT", "Press Space / Enter or click a highlighted level object."],
+      ["ROTATE", "Hold Q / E to rotate the shutter blades, or drag the iris."],
+      ["FOCUS", "Hold V / C to soften or sharpen focus, or drag its slider."],
+      ["OPEN", "Hold Z / X to close / open the iris, or drag its slider."],
+      ["ALIGN", "Match angle and focus, then hold the iris open until it locks."],
       ["PAUSE", "Press Escape at any time to pause or return to the menu."],
     ];
     instructions.forEach(([heading, description], index) => {
@@ -1133,6 +1376,7 @@ class Game {
     const renderer = this.renderer;
     const ctx = renderer.context;
     const aperture = MECHANICAL_CONTROLS.aperture;
+    const focus = MECHANICAL_CONTROLS.focus;
     const shutter = MECHANICAL_CONTROLS.shutter;
     const { apertureRotation, shutterOpening } = this.mechanics;
     const dock = MECHANICAL_CONTROL_DOCK;
@@ -1145,6 +1389,12 @@ class Game {
       weight: 700,
       tracking: 1
     });
+    renderer.text("FOCUS", focus.x, 449, {
+      size: 10,
+      color: Palette.muted,
+      weight: 700,
+      tracking: 1
+    });
     renderer.text("SHUTTER", shutter.x, 449, {
       size: 10,
       color: Palette.muted,
@@ -1152,30 +1402,34 @@ class Game {
       tracking: 1
     });
 
-    ctx.save();
-    ctx.translate(aperture.x, aperture.y);
-    ctx.strokeStyle = "rgba(255, 190, 130, 0.75)";
+    renderer.drawIris(
+      aperture.x,
+      aperture.y,
+      aperture.radius * 0.82,
+      apertureRotation,
+      shutterOpening,
+      this.mechanics.focus,
+      this.lastTime / 1000,
+      false
+    );
+
+    ctx.strokeStyle = "#17110d";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(focus.left, focus.y);
+    ctx.lineTo(focus.right, focus.y);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 190, 130, 0.72)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, aperture.radius, 0, Math.PI * 2);
+    ctx.moveTo(focus.left, focus.y);
+    ctx.lineTo(focus.right, focus.y);
     ctx.stroke();
-    ctx.rotate(apertureRotation);
-    for (let blade = 0; blade < 6; blade += 1) {
-      ctx.rotate(Math.PI / 3);
-      ctx.fillStyle = blade % 2 ? "#704629" : "#98613a";
-      ctx.beginPath();
-      ctx.moveTo(-4, -4);
-      ctx.lineTo(3, -27);
-      ctx.lineTo(13, -19);
-      ctx.lineTo(8, 3);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = "#1a110c";
+    const focusX = focus.left + this.mechanics.focus * (focus.right - focus.left);
+    ctx.fillStyle = Palette.ember;
     ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.arc(focusX, focus.y, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
 
     ctx.fillStyle = "#17110d";
     renderer.roundRect(shutter.x - 5, shutter.top, 10, shutter.bottom - shutter.top, 5);
@@ -1194,7 +1448,11 @@ class Game {
       weight: 650
     });
     renderer.text("Q / E", aperture.x, 557, { size: 9, color: Palette.muted });
-    renderer.text("Z CLOSE / X OPEN", shutter.x, 578, { size: 7, color: Palette.muted });
+    renderer.text(`${Math.round(this.mechanics.focus * 100)}%`, focus.x, 565, {
+      size: 9, color: Palette.ember, weight: 650
+    });
+    renderer.text("V / C", focus.x, 578, { size: 7, color: Palette.muted });
+    renderer.text("Z / X", shutter.x, 578, { size: 7, color: Palette.muted });
   }
 
   renderExited() {
@@ -1301,11 +1559,30 @@ class Game {
 
   setApertureRotation(radians) {
     const fullTurn = Math.PI * 2;
-    this.mechanics.apertureRotation = ((radians % fullTurn) + fullTurn) % fullTurn;
+    this.mechanics.apertureRotationTarget = ((radians % fullTurn) + fullTurn) % fullTurn;
   }
 
   setShutterOpening(value) {
-    this.mechanics.shutterOpening = Math.max(0, Math.min(1, value));
+    this.mechanics.shutterTarget = Math.max(0, Math.min(1, value));
+  }
+
+  setFocus(value) {
+    this.mechanics.focusTarget = Math.max(0, Math.min(1, value));
+  }
+
+  updateMechanics(deltaSeconds) {
+    const { mechanics } = this;
+    const rotationDelta = Math.atan2(
+      Math.sin(mechanics.apertureRotationTarget - mechanics.apertureRotation),
+      Math.cos(mechanics.apertureRotationTarget - mechanics.apertureRotation)
+    );
+    mechanics.apertureRotation = (
+      mechanics.apertureRotation + rotationDelta * (1 - Math.exp(-7 * deltaSeconds)) +
+      Math.PI * 2
+    ) % (Math.PI * 2);
+    const shutterEase = 1 - Math.exp(-8 * deltaSeconds);
+    mechanics.shutterOpening += (mechanics.shutterTarget - mechanics.shutterOpening) * shutterEase;
+    mechanics.focus += (mechanics.focusTarget - mechanics.focus) * (1 - Math.exp(-9 * deltaSeconds));
   }
 
   interact(id) {
