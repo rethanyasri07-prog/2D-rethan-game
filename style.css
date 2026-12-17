@@ -45,7 +45,7 @@ body {
   background: #100d0b;
   box-shadow: 0 24px 80px rgb(0 0 0 / 58%), 0 0 60px rgb(244 102 54 / 11%);
   outline: none;
-  touch-action: manipulation;
+  touch-action: none;
 }
 
 #game-canvas:focus-visible {

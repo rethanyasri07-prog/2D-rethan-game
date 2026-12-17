@@ -84,7 +84,9 @@ class CanvasRenderer {
     this.width = width;
     this.height = height;
     this.targets = [];
+    this.interactions = [];
     this.hoveredTarget = null;
+    this.hoveredInteraction = null;
     this.clickEffect = null;
     this.buttonMotion = new Map();
     this.particles = Array.from({ length: 42 }, () => ({
@@ -118,6 +120,7 @@ class CanvasRenderer {
   beginFrame(timestamp = 0) {
     this.resize();
     this.targets = [];
+    this.interactions = [];
     this.context.setTransform(this.scaleX, 0, 0, this.scaleY, 0, 0);
     this.context.clearRect(0, 0, this.width, this.height);
     this.context.fillStyle = Palette.background;
@@ -376,12 +379,64 @@ class CanvasRenderer {
     return target?.action ?? null;
   }
 
+  interaction(id, x, y, width, height, label = "Interact") {
+    const zone = { id, x, y, width, height, label };
+    this.interactions.push(zone);
+
+    if (this.hoveredInteraction === id) {
+      const { context: ctx } = this;
+      ctx.strokeStyle = Palette.ember;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = Palette.flame;
+      ctx.shadowBlur = 12;
+      this.roundRect(x, y, width, height, 8);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      this.text(label, x + width / 2, y - 15, {
+        size: 12,
+        color: Palette.ember,
+        weight: 650
+      });
+    }
+  }
+
+  interactionAt(x, y) {
+    for (let index = this.interactions.length - 1; index >= 0; index -= 1) {
+      const item = this.interactions[index];
+      if (
+        x >= item.x && x <= item.x + item.width &&
+        y >= item.y && y <= item.y + item.height
+      ) return item;
+    }
+    return null;
+  }
+
+  nearestInteraction(x, y, maxDistance = Infinity, isEligible = () => true) {
+    let nearest = null;
+    let nearestDistance = maxDistance;
+    for (const item of this.interactions) {
+      if (!isEligible(item)) continue;
+      const centerX = item.x + item.width / 2;
+      const centerY = item.y + item.height / 2;
+      const distance = Math.hypot(centerX - x, centerY - y);
+      if (distance <= nearestDistance) {
+        nearest = item;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
   actions() {
     return this.targets.map((target) => target.action);
   }
 
   setHoveredAction(action) {
     this.hoveredTarget = action;
+  }
+
+  setHoveredInteraction(id) {
+    this.hoveredInteraction = id;
   }
 
   press(action) {
@@ -503,6 +558,12 @@ class AudioSystem {
   }
 }
 
+const MECHANICAL_CONTROLS = Object.freeze({
+  aperture: Object.freeze({ x: 750, y: 505, radius: 40 }),
+  shutter: Object.freeze({ x: 890, top: 472, bottom: 548, hitWidth: 30 })
+});
+const MECHANICAL_CONTROL_DOCK = Object.freeze({ x: 690, y: 420, width: 250, height: 160 });
+
 class InputSystem {
   constructor(canvas, renderer, game) {
     this.canvas = canvas;
@@ -511,21 +572,72 @@ class InputSystem {
     this.keysDown = new Set();
     this.keysPressed = new Set();
     this.focusedAction = 0;
+    this.dragControl = null;
+    this.pointerId = null;
+    this.pointer = {
+      x: VIEW_WIDTH / 2,
+      y: VIEW_HEIGHT / 2,
+      down: false,
+      pressed: false,
+      released: false,
+      deltaX: 0,
+      deltaY: 0
+    };
 
-    canvas.addEventListener("pointermove", (event) => this.onPointerMove(event));
     canvas.addEventListener("pointerdown", (event) => this.onPointerDown(event));
-    canvas.addEventListener("keydown", (event) => this.onKeyDown(event));
-    canvas.addEventListener("keyup", (event) => this.keysDown.delete(event.code));
-    window.addEventListener("blur", () => this.keysDown.clear());
+    window.addEventListener("pointermove", (event) => this.onPointerMove(event));
+    window.addEventListener("pointerup", (event) => this.onPointerUp(event));
+    window.addEventListener("pointercancel", () => this.onPointerUp());
+    window.addEventListener("keydown", (event) => this.onKeyDown(event));
+    window.addEventListener("keyup", (event) => this.keysDown.delete(event.code));
+    window.addEventListener("blur", () => this.clearHeldInput());
   }
 
-  update() {
+  update(deltaSeconds, active = true) {
     const pressed = this.keysPressed;
+    const isDown = (code) => this.keysDown.has(code);
+    const activeInput = (code) => isDown(code) || pressed.has(code);
+    const axis = (positive, negative) => Number(positive) - Number(negative);
+    const moveX = active ? axis(
+      activeInput("KeyD") || activeInput("ArrowRight"),
+      activeInput("KeyA") || activeInput("ArrowLeft")
+    ) : 0;
+    const moveY = active ? axis(
+      activeInput("KeyS") || activeInput("ArrowDown"),
+      activeInput("KeyW") || activeInput("ArrowUp")
+    ) : 0;
+    const rotationAxis = active ? axis(activeInput("KeyE"), activeInput("KeyQ")) : 0;
+    const shutterAxis = active ? axis(activeInput("KeyX"), activeInput("KeyZ")) : 0;
+    const rotationDelta = rotationAxis * 2.4 * deltaSeconds;
+    const shutterDelta = shutterAxis * 0.8 * deltaSeconds;
+
+    if (rotationDelta) {
+      this.game.setApertureRotation(this.game.mechanics.apertureRotation + rotationDelta);
+    }
+    if (shutterDelta) {
+      this.game.setShutterOpening(this.game.mechanics.shutterOpening + shutterDelta);
+    }
+
     const state = {
-      isDown: (code) => this.keysDown.has(code),
-      wasPressed: (code) => pressed.has(code)
+      isDown,
+      wasPressed: (code) => pressed.has(code),
+      moveX,
+      moveY,
+      rotationAxis,
+      rotationDelta,
+      shutterAxis,
+      shutterDelta,
+      interactPressed: pressed.has("Space") || pressed.has("Enter"),
+      pointer: Object.freeze({ ...this.pointer }),
+      apertureRotation: this.game.mechanics.apertureRotation,
+      shutterOpening: this.game.mechanics.shutterOpening
     };
+
     this.keysPressed = new Set();
+    this.pointer.pressed = false;
+    this.pointer.released = false;
+    this.pointer.deltaX = 0;
+    this.pointer.deltaY = 0;
     return state;
   }
 
@@ -537,16 +649,62 @@ class InputSystem {
     };
   }
 
+  updatePointer(point) {
+    this.pointer.deltaX += point.x - this.pointer.x;
+    this.pointer.deltaY += point.y - this.pointer.y;
+    this.pointer.x = point.x;
+    this.pointer.y = point.y;
+  }
+
   onPointerMove(event) {
+    if (this.pointer.down && event.pointerId !== this.pointerId) return;
     const point = this.canvasPoint(event);
-    const action = this.renderer.activateAt(point.x, point.y);
-    this.renderer.setHoveredAction(action);
+    this.updatePointer(point);
+
+    if (this.pointer.down && this.dragControl) {
+      this.updateMechanicalDrag(point);
+    } else if (this.game.states.current === GameState.PLAYING) {
+      const inDock = this.isMechanicalDockAt(point);
+      const interaction = inDock ? null : this.renderer.interactionAt(point.x, point.y);
+      this.renderer.setHoveredInteraction(interaction?.id ?? null);
+      this.renderer.setHoveredAction(null);
+      const control = this.mechanicalControlAt(point);
+      this.canvas.style.cursor = control ? "grab" : interaction ? "pointer" : "default";
+    } else {
+      const action = this.renderer.activateAt(point.x, point.y);
+      this.renderer.setHoveredAction(action);
+      this.renderer.setHoveredInteraction(null);
+      this.canvas.style.cursor = action ? "pointer" : "default";
+    }
+
     this.game.requestRender();
   }
 
   onPointerDown(event) {
+    if (event.button !== 0 || this.pointer.down) return;
     this.canvas.focus();
     const point = this.canvasPoint(event);
+    this.pointerId = event.pointerId;
+    this.updatePointer(point);
+    this.pointer.down = true;
+    this.pointer.pressed = true;
+    this.canvas.setPointerCapture?.(event.pointerId);
+
+    if (this.game.states.current === GameState.PLAYING) {
+      const inDock = this.isMechanicalDockAt(point);
+      this.dragControl = this.mechanicalControlAt(point);
+      if (this.dragControl) {
+        event.preventDefault();
+        this.updateMechanicalDrag(point);
+        this.canvas.style.cursor = "grabbing";
+      } else if (!inDock) {
+        const interaction = this.renderer.interactionAt(point.x, point.y);
+        if (interaction) this.game.interact(interaction.id);
+      }
+      this.game.requestRender();
+      return;
+    }
+
     const action = this.renderer.activateAt(point.x, point.y);
     if (action) {
       this.renderer.press(action);
@@ -554,12 +712,87 @@ class InputSystem {
     }
   }
 
+  onPointerUp(event) {
+    if (
+      event &&
+      (event.pointerId !== this.pointerId || !this.pointer.down)
+    ) return;
+    if (event) this.updatePointer(this.canvasPoint(event));
+    this.pointer.down = false;
+    this.pointer.released = true;
+    this.dragControl = null;
+    this.pointerId = null;
+    this.canvas.style.cursor = "default";
+    this.game.requestRender();
+  }
+
+  mechanicalControlAt(point) {
+    const aperture = MECHANICAL_CONTROLS.aperture;
+    const bounds = this.canvas.getBoundingClientRect();
+    const cssScaleX = Math.max(bounds.width / VIEW_WIDTH, 0.001);
+    const cssScaleY = Math.max(bounds.height / VIEW_HEIGHT, 0.001);
+    const apertureHitRadius = Math.max(aperture.radius, 22 / cssScaleX);
+    if (Math.hypot(point.x - aperture.x, point.y - aperture.y) <= apertureHitRadius) {
+      return "aperture";
+    }
+
+    const shutter = MECHANICAL_CONTROLS.shutter;
+    const shutterHitWidth = Math.max(shutter.hitWidth, 44 / cssScaleX);
+    const shutterHitMargin = Math.max(10, 22 / cssScaleY);
+    if (
+      Math.abs(point.x - shutter.x) <= shutterHitWidth / 2 &&
+      point.y >= shutter.top - shutterHitMargin &&
+      point.y <= shutter.bottom + shutterHitMargin
+    ) {
+      return "shutter";
+    }
+    return null;
+  }
+
+  isMechanicalDockAt(point) {
+    const dock = MECHANICAL_CONTROL_DOCK;
+    return (
+      point.x >= dock.x && point.x <= dock.x + dock.width &&
+      point.y >= dock.y && point.y <= dock.y + dock.height
+    );
+  }
+
+  updateMechanicalDrag(point) {
+    if (this.dragControl === "aperture") {
+      const { x, y } = MECHANICAL_CONTROLS.aperture;
+      const offsetX = point.x - x;
+      const offsetY = point.y - y;
+      if (Math.hypot(offsetX, offsetY) < 4) return;
+      const angle = Math.atan2(offsetY, offsetX) + Math.PI / 2;
+      this.game.setApertureRotation(angle);
+    } else if (this.dragControl === "shutter") {
+      const { top, bottom } = MECHANICAL_CONTROLS.shutter;
+      const progress = Math.max(0, Math.min(1, (point.y - top) / (bottom - top)));
+      this.game.setShutterOpening(1 - progress);
+    }
+  }
+
   onKeyDown(event) {
-    if (!this.keysDown.has(event.code)) this.keysPressed.add(event.code);
-    this.keysDown.add(event.code);
+    if (this.game.states.current === GameState.PLAYING && this.isGameplayKey(event.code)) {
+      event.preventDefault();
+    }
+
+    const alreadyDown = this.keysDown.has(event.code);
+    if (!alreadyDown) {
+      this.keysDown.add(event.code);
+      this.keysPressed.add(event.code);
+    }
+
+    if (alreadyDown || event.repeat) return;
+
     if (event.code === "Escape") {
       event.preventDefault();
       this.game.handleEscape();
+      return;
+    }
+
+    if (this.game.states.current === GameState.PLAYING) {
+      if (this.isGameplayKey(event.code)) event.preventDefault();
       return;
     }
 
@@ -576,10 +809,28 @@ class InputSystem {
       this.game.requestRender();
     } else if ((event.code === "Enter" || event.code === "Space") && actions.length) {
       event.preventDefault();
+      this.keysPressed.delete(event.code);
       const action = actions[this.focusedAction] ?? actions[0];
       this.renderer.press(action);
       this.game.performAction(action);
     }
+  }
+
+  isGameplayKey(code) {
+    return [
+      "KeyW", "KeyA", "KeyS", "KeyD",
+      "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+      "KeyQ", "KeyE", "KeyZ", "KeyX", "Space", "Enter"
+    ].includes(code);
+  }
+
+  clearHeldInput() {
+    this.keysDown.clear();
+    this.keysPressed.clear();
+    this.pointer.down = false;
+    this.pointer.released = true;
+    this.dragControl = null;
+    this.pointerId = null;
   }
 }
 
@@ -589,6 +840,10 @@ class Game {
     this.states = new StateManager(GameState.MENU);
     this.levels = new LevelRegistry();
     this.currentLevel = null;
+    this.mechanics = {
+      apertureRotation: 0,
+      shutterOpening: 1
+    };
     this.audio = new AudioSystem();
     this.notice = "";
     this.lastTime = 0;
@@ -607,8 +862,11 @@ class Game {
       : Math.min((timestamp - this.lastTime) / 1000, 0.1);
     this.lastTime = timestamp;
 
-    if (this.states.current === GameState.PLAYING && this.currentLevel) {
-      this.currentLevel.update(deltaSeconds, this.input.update(), this);
+    const playing = this.states.current === GameState.PLAYING;
+    const input = this.input.update(deltaSeconds, playing);
+    if (playing && this.currentLevel) {
+      if (input.interactPressed) this.interactNearest();
+      this.currentLevel.update(deltaSeconds, input, this);
     }
 
     this.render(timestamp);
@@ -642,10 +900,16 @@ class Game {
         this.renderSettings();
         break;
       case GameState.PLAYING:
-        if (this.currentLevel) this.currentLevel.render(renderer, this);
+        if (this.currentLevel) {
+          this.currentLevel.render(renderer, this);
+          this.renderMechanicalControls();
+        }
         break;
       case GameState.PAUSED:
-        if (this.currentLevel) this.currentLevel.render(renderer, this);
+        if (this.currentLevel) {
+          this.currentLevel.render(renderer, this);
+          this.renderMechanicalControls();
+        }
         this.renderPauseOverlay();
         break;
       case GameState.LEVEL_COMPLETE:
@@ -780,12 +1044,13 @@ class Game {
 
     const instructions = [
       ["MOVE", "Use WASD or the arrow keys to move through a level."],
-      ["INTERACT", "Press E or Enter to interact with objects and apertures."],
+      ["APERTURE", "Hold Q / E to rotate left / right, or drag the dial."],
+      ["SHUTTER", "Hold Z / X to close / open, or drag the slider."],
+      ["INTERACT", "Press Space / Enter or click a highlighted level object."],
       ["PAUSE", "Press Escape at any time to pause or return to the menu."],
-      ["CONTINUE", "Choose Play Game to begin, or select an available level."]
     ];
     instructions.forEach(([heading, description], index) => {
-      const y = 207 + index * 61;
+      const y = 190 + index * 50;
       this.renderer.text(heading, 142, y, {
         size: 13,
         color: Palette.ember,
@@ -799,7 +1064,7 @@ class Game {
         align: "left"
       });
     });
-    this.renderer.button("BACK TO MENU", 142, 465, 180, 44, "menu");
+    this.renderer.button("BACK TO MENU", 142, 470, 180, 44, "menu");
   }
 
   renderSettings() {
@@ -862,6 +1127,74 @@ class Game {
       color: Palette.text,
       align: "right"
     });
+  }
+
+  renderMechanicalControls() {
+    const renderer = this.renderer;
+    const ctx = renderer.context;
+    const aperture = MECHANICAL_CONTROLS.aperture;
+    const shutter = MECHANICAL_CONTROLS.shutter;
+    const { apertureRotation, shutterOpening } = this.mechanics;
+    const dock = MECHANICAL_CONTROL_DOCK;
+
+    renderer.fillRoundRect(dock.x, dock.y, dock.width, dock.height, 14, "rgba(12, 9, 7, 0.9)");
+    renderer.panel(dock.x, dock.y, dock.width, dock.height, "rgba(35, 25, 19, 0.82)");
+    renderer.text("APERTURE", aperture.x, 449, {
+      size: 10,
+      color: Palette.muted,
+      weight: 700,
+      tracking: 1
+    });
+    renderer.text("SHUTTER", shutter.x, 449, {
+      size: 10,
+      color: Palette.muted,
+      weight: 700,
+      tracking: 1
+    });
+
+    ctx.save();
+    ctx.translate(aperture.x, aperture.y);
+    ctx.strokeStyle = "rgba(255, 190, 130, 0.75)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, aperture.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(apertureRotation);
+    for (let blade = 0; blade < 6; blade += 1) {
+      ctx.rotate(Math.PI / 3);
+      ctx.fillStyle = blade % 2 ? "#704629" : "#98613a";
+      ctx.beginPath();
+      ctx.moveTo(-4, -4);
+      ctx.lineTo(3, -27);
+      ctx.lineTo(13, -19);
+      ctx.lineTo(8, 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = "#1a110c";
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#17110d";
+    renderer.roundRect(shutter.x - 5, shutter.top, 10, shutter.bottom - shutter.top, 5);
+    ctx.fill();
+    const knobY = shutter.bottom - shutterOpening * (shutter.bottom - shutter.top);
+    ctx.fillStyle = Palette.ember;
+    renderer.roundRect(shutter.x - 8, knobY - 5, 16, 10, 5);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 190, 130, 0.85)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    renderer.text(`${Math.round(shutterOpening * 100)}% OPEN`, shutter.x, 565, {
+      size: 9,
+      color: Palette.ember,
+      weight: 650
+    });
+    renderer.text("Q / E", aperture.x, 557, { size: 9, color: Palette.muted });
+    renderer.text("Z CLOSE / X OPEN", shutter.x, 578, { size: 7, color: Palette.muted });
   }
 
   renderExited() {
@@ -958,8 +1291,46 @@ class Game {
 
     this.currentLevel?.dispose?.();
     this.currentLevel = level;
+    this.input.clearHeldInput();
+    this.renderer.setHoveredInteraction(null);
+    this.setApertureRotation(0);
+    this.setShutterOpening(1);
     level.reset?.(this);
     this.states.change(GameState.PLAYING);
+  }
+
+  setApertureRotation(radians) {
+    const fullTurn = Math.PI * 2;
+    this.mechanics.apertureRotation = ((radians % fullTurn) + fullTurn) % fullTurn;
+  }
+
+  setShutterOpening(value) {
+    this.mechanics.shutterOpening = Math.max(0, Math.min(1, value));
+  }
+
+  interact(id) {
+    if (this.states.current !== GameState.PLAYING || !this.currentLevel) return;
+    if (typeof this.currentLevel.interact !== "function") {
+      throw new Error(`Level ${this.currentLevel.id} registers interactions but does not implement interact(id, game).`);
+    }
+    this.currentLevel.interact(id, this);
+  }
+
+  interactNearest() {
+    const target = this.renderer.nearestInteraction(
+      this.input.pointer.x,
+      this.input.pointer.y,
+      Infinity,
+      (zone) => !this.input.isMechanicalDockAt({
+        x: zone.x + zone.width / 2,
+        y: zone.y + zone.height / 2
+      })
+    );
+    if (target) {
+      this.renderer.setHoveredInteraction(target.id);
+      this.interact(target.id);
+      this.requestRender();
+    }
   }
 
   handleEscape() {
