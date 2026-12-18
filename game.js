@@ -905,6 +905,7 @@ class CinderHearthLevel {
       judgementRemaining: 0,
       attempts: 0,
       score: 0,
+      misses: 0,
       patternHits: 0,
       feedbackRemaining: 0,
       captured: false
@@ -923,6 +924,7 @@ class CinderHearthLevel {
     this.state.judgementRemaining = 0;
     this.state.attempts = 0;
     this.state.score = 0;
+    this.state.misses = 0;
     this.state.patternHits = 0;
     this.state.feedbackRemaining = 0;
     this.state.captured = false;
@@ -952,6 +954,20 @@ class CinderHearthLevel {
     game.setShutterOpening(0.18);
   }
 
+  registerMiss(game, feedback) {
+    this.state.misses += 1;
+    this.state.judgement = "miss";
+    this.state.judgementRemaining = 0.9;
+    this.state.feedbackRemaining = 1.5;
+    this.state.feedback = feedback;
+    this.resetPattern(game);
+    game.audio.playTimingFeedback("miss");
+    if (this.state.misses >= 3) {
+      this.state.feedback = "Three misses — restart the ember and try again.";
+      game.endGame();
+    }
+  }
+
   interact(id, game) {
     if (id !== "aperture" || this.state.captured) return;
     const timingGrade = game.rhythm.judge().grade;
@@ -959,34 +975,32 @@ class CinderHearthLevel {
     const restStep = beatSlot === 1;
     const missingFirstTap = beatSlot === 2 && this.state.patternHits === 0;
     const wrongPatternStep = restStep || missingFirstTap;
-    const grade = wrongPatternStep ? "miss" : timingGrade;
     this.state.attempts += 1;
-    this.state.judgement = grade;
-    this.state.judgementRemaining = 0.9;
-    this.state.feedbackRemaining = 1.5;
-    this.state.score += grade === "perfect" ? 100 : grade === "good" ? 65 : 0;
-    game.audio.playTimingFeedback(grade);
 
-    if (grade === "miss") {
-      this.resetPattern(game);
-      this.state.feedback = wrongPatternStep
+    if (timingGrade === "miss" || wrongPatternStep) {
+      this.registerMiss(game, wrongPatternStep
         ? restStep
           ? "REST on beat 2. Restart with TAP on beat 1."
           : "Start with TAP on beat 1, then REST and TAP."
-        : "MISS — reopen the shutter and restart TAP · REST · TAP.";
+        : "MISS — reopen the shutter and restart TAP · REST · TAP.");
       return;
     }
 
     const { rotationAligned, focusAligned, shutterOpen } = this.alignment(game);
     if (!rotationAligned || !focusAligned || !shutterOpen) {
-      this.resetPattern(game);
-      this.state.feedback = !rotationAligned
+      this.registerMiss(game, !rotationAligned
         ? "Turn Node 01 until its blade tick meets the target."
         : !focusAligned
           ? "Tune Node 02 until the focus marker meets its notch."
-          : "Open the shutter with X or its slider before the pattern.";
+          : "Open the shutter with X or its slider before the pattern.");
       return;
     }
+
+    this.state.judgement = timingGrade;
+    this.state.judgementRemaining = 0.9;
+    this.state.feedbackRemaining = 1.5;
+    this.state.score += timingGrade === "perfect" ? 100 : 65;
+    game.audio.playTimingFeedback(timingGrade);
 
     if (beatSlot === 0) {
       this.state.patternHits = 1;
@@ -1012,9 +1026,13 @@ class CinderHearthLevel {
     const lightWasActive = this.state.lightRemaining > 0;
     this.state.lightRemaining = Math.max(0, this.state.lightRemaining - deltaSeconds);
     if (lightWasActive && this.state.lightRemaining === 0) {
-      this.resetPattern(game);
-      this.state.feedback = "Light faded. Reopen the shutter and restart the pattern.";
-      this.state.feedbackRemaining = 1.5;
+      if (this.state.patternHits > 0) {
+        this.state.attempts += 1;
+        this.registerMiss(game, "Light faded. Reopen the shutter and restart the pattern.");
+        if (game.states.current !== GameState.PLAYING) return;
+      } else {
+        this.resetPattern(game);
+      }
     }
 
     const { angleError, focusError, rotationAligned, focusAligned, shutterOpen } = this.alignment(game);
@@ -1511,6 +1529,7 @@ class Game {
     this.audio = new AudioSystem();
     this.rhythm = new RhythmClock();
     this.notice = "";
+    this.resultStartedAt = 0;
     this.lastTime = 0;
     this.frameRequested = false;
     this.input = new InputSystem(canvas, this.renderer, this);
@@ -1582,10 +1601,10 @@ class Game {
         this.renderPauseOverlay();
         break;
       case GameState.LEVEL_COMPLETE:
-        this.renderResult("SILHOUETTE CAPTURED", "The first ember is yours.", "Next level", "next");
+        this.renderLevelResult(true);
         break;
       case GameState.GAME_OVER:
-        this.renderResult("THE EMBER FADES", "This run has ended.", "Retry level", "retry");
+        this.renderLevelResult(false);
         break;
       case GameState.EXITED:
         this.renderExited();
@@ -1980,6 +1999,12 @@ class Game {
       color: Palette.muted,
       align: "left"
     });
+    renderer.text(`MISSES ${levelState?.misses ?? 0}/3`, x + 24, y + 124, {
+      size: 8,
+      color: levelState?.misses ? "#ed6c51" : Palette.muted,
+      align: "left",
+      weight: 650
+    });
     pattern.forEach((step, index) => {
       const stepX = x + 140 + index * 70;
       const current = index === beatSlot;
@@ -2067,26 +2092,90 @@ class Game {
     this.renderer.button("LEVEL SELECT", 370, 350, 220, 42, "levels");
   }
 
-  renderResult(title, subtitle, actionLabel, action) {
-    this.renderer.fillRoundRect(260, 155, 440, 290, 20, "rgba(12, 9, 7, 0.88)");
-    this.renderer.panel(300, 195, 360, 220);
-    this.renderer.text(title, 480, 252, { size: 24, weight: 700, tracking: 1 });
-    this.renderer.text(subtitle, 480, 291, { size: 14, color: Palette.muted });
-    if (this.currentLevel?.state?.attempts) {
-      const { attempts, score } = this.currentLevel.state;
-      this.renderer.text(
-        `RHYTHM SCORE  ${score}  ·  ACCURACY  ${Math.round(score / attempts)}%`,
-        480,
-        315,
-        { size: 11, color: Palette.ember, weight: 650 }
-      );
+  renderCompletionAnimation(timestamp) {
+    const ctx = this.renderer.context;
+    const elapsed = Math.max(0, (timestamp - this.resultStartedAt) / 1000);
+    const cycle = elapsed % 2.2;
+    const progress = cycle / 2.2;
+    const alpha = 1 - progress;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.75;
+    ctx.strokeStyle = `rgba(255, 190, 91, ${0.72 * alpha})`;
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = "#ff8c35";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(228 - progress * 8, 85 - progress * 8, 504 + progress * 16, 430 + progress * 16, 22);
+    ctx.stroke();
+
+    for (let index = 0; index < 28; index += 1) {
+      const angle = index * Math.PI * 2 / 28 + elapsed * 0.18;
+      const distance = 266 + progress * 42 + (index % 3) * 8;
+      const x = 480 + Math.cos(angle) * distance;
+      const y = 300 + Math.sin(angle) * distance * 0.82;
+      const size = 1.5 + (index % 3) * 0.75;
+      ctx.fillStyle = index % 3 === 0 ? "#fff0a8" : "#ff9a3c";
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
     }
-    const nextLevel = this.currentLevel ? this.levels.get(this.currentLevel.id + 1) : null;
-    this.renderer.button(actionLabel.toUpperCase(), 365, 327, 230, 48, action, {
-      enabled: action !== "next" || Boolean(nextLevel),
-      accent: action !== "next" || Boolean(nextLevel)
+    ctx.restore();
+  }
+
+  renderLevelResult(completed) {
+    const renderer = this.renderer;
+    const ctx = renderer.context;
+    const state = this.currentLevel?.state;
+    const attempts = state?.attempts ?? 0;
+    const score = state?.score ?? 0;
+    const accuracy = attempts ? `${Math.round(score / attempts)}%` : "--";
+    const title = completed ? "SILHOUETTE CAPTURED" : "THE EMBER FADES";
+    const subtitle = completed
+      ? "The first ember is yours. The forge remembers your rhythm."
+      : "Three misses. Reset the forge and try the capture again.";
+
+    renderer.fillRoundRect(235, 92, 490, 416, 20, "rgba(12, 9, 7, 0.9)");
+    renderer.panel(266, 112, 428, 376);
+    renderer.text(title, 480, 166, {
+      size: completed ? 22 : 25,
+      color: completed ? "#ffe08a" : Palette.text,
+      weight: 800,
+      tracking: 1
     });
-    this.renderer.button("LEVEL SELECT", 410, 390, 140, 38, "levels");
+    renderer.text(subtitle, 480, 198, {
+      size: 12,
+      color: Palette.muted
+    });
+
+    renderer.text("RHYTHM SCORE", 390, 236, {
+      size: 9, color: Palette.muted, weight: 700, tracking: 1
+    });
+    renderer.text(String(score), 390, 265, {
+      size: 22, color: Palette.ember, weight: 750
+    });
+    renderer.text("ACCURACY", 570, 236, {
+      size: 9, color: Palette.muted, weight: 700, tracking: 1
+    });
+    renderer.text(accuracy, 570, 265, {
+      size: 22, color: Palette.text, weight: 750
+    });
+    renderer.text(
+      `${attempts} INPUT${attempts === 1 ? "" : "S"}   ·   ${state?.misses ?? 0} / 3 MISSES`,
+      480,
+      292,
+      { size: 10, color: Palette.muted, weight: 650, tracking: 0.5 }
+    );
+
+    if (completed) {
+      renderer.button("CONTINUE TO LEVEL 2", 344, 318, 272, 46, "next", { accent: true });
+      renderer.button("RESTART LEVEL 1", 344, 373, 272, 42, "retry");
+      renderer.button("LEVEL SELECT", 344, 424, 272, 38, "levels");
+    } else {
+      renderer.button("RETRY LEVEL 1", 344, 334, 272, 48, "retry", { accent: true });
+      renderer.button("LEVEL SELECT", 344, 394, 272, 42, "levels");
+    }
+    if (completed) this.renderCompletionAnimation(this.lastTime);
   }
 
   performAction(action) {
@@ -2130,8 +2219,14 @@ class Game {
       this.states.change(GameState.PLAYING);
     } else if (action === "retry" && this.currentLevel) {
       this.startLevel(this.currentLevel.id);
-    } else if (action === "next" && this.currentLevel && this.levels.get(this.currentLevel.id + 1)) {
-      this.startLevel(this.currentLevel.id + 1);
+    } else if (action === "next" && this.currentLevel) {
+      const nextLevel = this.levels.get(this.currentLevel.id + 1);
+      if (nextLevel) {
+        this.startLevel(nextLevel.id);
+      } else {
+        this.notice = "Level 2 is not registered yet. Replay The First Ember from level select.";
+        this.states.change(GameState.LEVEL_SELECT);
+      }
     } else if (action.startsWith("level:")) {
       const levelId = Number(action.slice("level:".length));
       if (this.levels.get(levelId)) this.startLevel(levelId);
@@ -2147,6 +2242,7 @@ class Game {
 
     this.currentLevel?.dispose?.();
     this.currentLevel = level;
+    this.resultStartedAt = 0;
     this.input.clearHeldInput();
     this.renderer.setHoveredInteraction(null);
     this.rhythm.reset(this.audio);
@@ -2222,12 +2318,14 @@ class Game {
 
   completeLevel() {
     if (this.states.current !== GameState.PLAYING) return;
+    this.resultStartedAt = performance.now();
     this.states.change(GameState.LEVEL_COMPLETE);
     this.requestRender();
   }
 
   endGame() {
     if (this.states.current !== GameState.PLAYING) return;
+    this.resultStartedAt = performance.now();
     this.states.change(GameState.GAME_OVER);
     this.requestRender();
   }
