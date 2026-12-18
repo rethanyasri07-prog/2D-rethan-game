@@ -93,7 +93,7 @@ class CanvasRenderer {
     this.clickEffect = null;
     this.buttonMotion = new Map();
     this.particles = Array.from({ length: 42 }, () => ({
-      x: 470 + Math.random() * 500,
+      x: 300 + Math.random() * 360,
       y: 180 + Math.random() * 390,
       speed: 12 + Math.random() * 35,
       drift: (Math.random() - 0.5) * 18,
@@ -140,23 +140,32 @@ class CanvasRenderer {
     ctx.fillStyle = wall;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    ctx.fillStyle = "rgba(7, 6, 5, 0.2)";
+    ctx.fillStyle = "rgba(7, 6, 5, 0.28)";
     ctx.fillRect(0, 0, this.width, 500);
-    ctx.strokeStyle = "rgba(221, 153, 94, 0.055)";
-    ctx.lineWidth = 2;
-    for (let y = 40; y < 470; y += 48) {
+    ctx.strokeStyle = "rgba(221, 153, 94, 0.07)";
+    ctx.lineWidth = 1.5;
+    for (let y = 38; y < 470; y += 44) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(this.width, y);
       ctx.stroke();
-      const offset = y % 96 === 40 ? 0 : 35;
-      for (let x = offset; x < this.width; x += 96) {
+      const offset = Math.floor(y / 44) % 2 ? 40 : 0;
+      for (let x = offset; x < this.width; x += 112) {
         ctx.beginPath();
-        ctx.moveTo(x, y - 46);
+        ctx.moveTo(x, y - 42);
         ctx.lineTo(x, y);
         ctx.stroke();
       }
     }
+
+    ctx.fillStyle = "#19120d";
+    ctx.fillRect(0, 0, 34, 500);
+    ctx.fillRect(this.width - 34, 0, 34, 500);
+    ctx.fillStyle = "#3a271b";
+    ctx.fillRect(31, 0, 9, 500);
+    ctx.fillRect(this.width - 40, 0, 9, 500);
+    ctx.fillStyle = "rgba(8, 6, 5, 0.6)";
+    ctx.fillRect(0, 462, this.width, 30);
 
     const floor = ctx.createLinearGradient(0, 490, 0, this.height);
     floor.addColorStop(0, "#211811");
@@ -172,8 +181,13 @@ class CanvasRenderer {
       ctx.stroke();
     }
 
+    this.drawGear(260, 292, 42, 12, time, "#a26b3e");
+    this.drawGear(710, 320, 32, 10, -time * 0.55, "#765137");
+    this.drawBellows(time);
     this.drawForge(time);
     this.drawAnvil();
+    this.drawWallTools();
+    this.drawSmoke(time);
     this.drawParticles(time);
 
     const vignette = ctx.createRadialGradient(500, 300, 180, 500, 300, 650);
@@ -186,52 +200,204 @@ class CanvasRenderer {
   drawForge(time) {
     const { context: ctx } = this;
     const flicker = 0.86 + Math.sin(time * 7) * 0.06 + Math.sin(time * 12.7) * 0.04;
-    const glow = ctx.createRadialGradient(793, 348, 18, 793, 348, 245);
-    glow.addColorStop(0, `rgba(255, 105, 31, ${0.22 * flicker})`);
-    glow.addColorStop(0.48, `rgba(219, 65, 20, ${0.1 * flicker})`);
+    const glow = ctx.createRadialGradient(480, 370, 18, 480, 370, 310);
+    glow.addColorStop(0, `rgba(255, 105, 31, ${0.25 * flicker})`);
+    glow.addColorStop(0.48, `rgba(219, 65, 20, ${0.11 * flicker})`);
     glow.addColorStop(1, "rgba(166, 49, 18, 0)");
     ctx.fillStyle = glow;
-    ctx.fillRect(535, 100, 425, 480);
+    ctx.fillRect(190, 90, 580, 490);
 
-    ctx.fillStyle = "#342217";
-    ctx.strokeStyle = "#704629";
-    ctx.lineWidth = 4;
-    this.roundRect(663, 180, 245, 338, 16);
+    ctx.fillStyle = "#2b2018";
+    ctx.strokeStyle = "#795338";
+    ctx.lineWidth = 5;
+    this.roundRect(350, 190, 260, 324, 18);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#1a110c";
+    ctx.fillStyle = "#17100c";
+    ctx.fillRect(432, 117, 96, 91);
+    ctx.fillStyle = "#443020";
+    ctx.fillRect(423, 109, 114, 13);
+    ctx.fillStyle = "#21170f";
+    ctx.fillRect(440, 127, 80, 77);
+    ctx.strokeStyle = "#795338";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(432, 117, 96, 91);
+
+    ctx.fillStyle = "#17100c";
     ctx.beginPath();
-    ctx.moveTo(700, 500);
-    ctx.lineTo(700, 312);
-    ctx.bezierCurveTo(700, 193, 870, 193, 870, 312);
-    ctx.lineTo(870, 500);
+    ctx.moveTo(382, 478);
+    ctx.lineTo(382, 335);
+    ctx.bezierCurveTo(382, 238, 578, 238, 578, 335);
+    ctx.lineTo(578, 478);
     ctx.closePath();
     ctx.fill();
 
-    const fireGlow = ctx.createRadialGradient(785, 405, 8, 785, 405, 112);
-    fireGlow.addColorStop(0, `rgba(255, 197, 91, ${0.72 * flicker})`);
-    fireGlow.addColorStop(0.45, `rgba(255, 91, 28, ${0.48 * flicker})`);
+    const fireGlow = ctx.createRadialGradient(480, 400, 8, 480, 400, 130);
+    fireGlow.addColorStop(0, `rgba(255, 197, 91, ${0.78 * flicker})`);
+    fireGlow.addColorStop(0.45, `rgba(255, 91, 28, ${0.52 * flicker})`);
     fireGlow.addColorStop(1, "rgba(184, 42, 15, 0)");
     ctx.fillStyle = fireGlow;
-    ctx.fillRect(689, 300, 190, 205);
+    ctx.fillRect(378, 290, 204, 198);
 
-    for (let index = 0; index < 5; index += 1) {
-      const x = 720 + index * 31 + Math.sin(time * 3 + index * 1.8) * 7;
-      const height = 50 + (Math.sin(time * 5 + index * 2.4) + 1) * 25;
+    for (let index = 0; index < 6; index += 1) {
+      const x = 402 + index * 31 + Math.sin(time * 3 + index * 1.8) * 7;
+      const height = 36 + (Math.sin(time * 5 + index * 2.4) + 1) * 25;
       ctx.fillStyle = index % 2 ? "#f05a21" : "#ff9d38";
       ctx.beginPath();
-      ctx.moveTo(x - 15, 485);
-      ctx.bezierCurveTo(x - 22, 455 - height * 0.35, x + 7, 453 - height, x + 2, 423 - height);
-      ctx.bezierCurveTo(x + 33, 459 - height * 0.45, x + 18, 472, x + 20, 485);
+      ctx.moveTo(x - 15, 474);
+      ctx.bezierCurveTo(x - 22, 448 - height * 0.35, x + 7, 445 - height, x + 2, 421 - height);
+      ctx.bezierCurveTo(x + 33, 450 - height * 0.45, x + 18, 464, x + 20, 474);
       ctx.closePath();
       ctx.fill();
     }
 
-    ctx.fillStyle = "#523521";
-    ctx.fillRect(657, 500, 258, 22);
+    ctx.fillStyle = "#453020";
+    ctx.fillRect(336, 490, 288, 28);
     ctx.fillStyle = "#8a5730";
-    ctx.fillRect(654, 495, 264, 8);
+    ctx.fillRect(332, 485, 296, 8);
+    ctx.fillStyle = "#332319";
+    ctx.fillRect(365, 518, 20, 22);
+    ctx.fillRect(575, 518, 20, 22);
+    for (const x of [365, 595]) {
+      ctx.fillStyle = "#c18a51";
+      ctx.beginPath();
+      ctx.arc(x, 218, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, 468, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  drawGear(x, y, radius, teeth, time, color) {
+    const { context: ctx } = this;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(time * 0.12);
+    ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = "#17110d";
+    ctx.strokeStyle = "#4d3827";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let tooth = 0; tooth < teeth * 4; tooth += 1) {
+      const angle = tooth * Math.PI * 2 / (teeth * 4);
+      const toothRadius = tooth % 4 < 2 ? radius : radius * 0.78;
+      const pointX = Math.cos(angle) * toothRadius;
+      const pointY = Math.sin(angle) * toothRadius;
+      if (tooth === 0) ctx.moveTo(pointX, pointY);
+      else ctx.lineTo(pointX, pointY);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#241911";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.27, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-radius * 0.46, 0);
+    ctx.lineTo(radius * 0.46, 0);
+    ctx.moveTo(0, -radius * 0.46);
+    ctx.lineTo(0, radius * 0.46);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawBellows(time) {
+    const { context: ctx } = this;
+    const squeeze = Math.sin(time * 2.4) * 5;
+    ctx.save();
+    ctx.strokeStyle = "#68462d";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(238, 382);
+    ctx.lineTo(351, 382);
+    ctx.stroke();
+    ctx.fillStyle = "#3d2b1d";
+    ctx.strokeStyle = "#8a603a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(118, 337);
+    ctx.lineTo(184, 325 + squeeze);
+    ctx.lineTo(247, 350);
+    ctx.lineTo(247, 408);
+    ctx.lineTo(184, 430);
+    ctx.lineTo(118, 411);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "#b17a47";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(126, 332);
+    ctx.lineTo(126, 416);
+    ctx.moveTo(238, 345);
+    ctx.lineTo(238, 412);
+    ctx.stroke();
+    ctx.fillStyle = "#b17a47";
+    ctx.fillRect(105, 368, 16, 10);
+    ctx.fillRect(246, 375, 22, 10);
+    ctx.restore();
+  }
+
+  drawWallTools() {
+    const { context: ctx } = this;
+    ctx.save();
+    ctx.strokeStyle = "#60452f";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(824, 290);
+    ctx.lineTo(824, 385);
+    ctx.moveTo(855, 286);
+    ctx.lineTo(855, 378);
+    ctx.stroke();
+    ctx.fillStyle = "#272019";
+    ctx.strokeStyle = "#8d633d";
+    ctx.lineWidth = 2;
+    this.roundRect(810, 276, 28, 17, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(848, 286);
+    ctx.lineTo(864, 277);
+    ctx.lineTo(870, 285);
+    ctx.lineTo(855, 296);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawSmoke(time) {
+    const { context: ctx } = this;
+    for (let index = 0; index < 7; index += 1) {
+      const progress = (time * 0.12 + index / 7) % 1;
+      const drift = Math.sin(time * 0.9 + index * 1.6) * (8 + progress * 24);
+      const x = 480 + drift;
+      const y = 109 - progress * 132;
+      const radius = 8 + progress * 16;
+      const alpha = (1 - progress) * (0.23 + Math.sin(time * 1.7 + index) ** 2 * 0.08);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(time + index) * 0.18);
+      ctx.fillStyle = `rgba(115, 107, 96, ${alpha})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * 1.2, radius * 0.75, 0, 0, Math.PI * 2);
+      ctx.ellipse(-radius * 0.65, radius * 0.18, radius * 0.78, radius * 0.58, 0, 0, Math.PI * 2);
+      ctx.ellipse(radius * 0.65, radius * 0.2, radius * 0.82, radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   drawIris(x, y, radius, rotation, opening, focus, time, aligned) {
@@ -313,19 +479,27 @@ class CanvasRenderer {
     const { context: ctx } = this;
     ctx.fillStyle = "rgba(8, 8, 8, 0.86)";
     ctx.beginPath();
-    ctx.moveTo(506, 436);
-    ctx.lineTo(596, 436);
-    ctx.lineTo(617, 453);
-    ctx.lineTo(605, 468);
-    ctx.lineTo(582, 472);
-    ctx.lineTo(571, 510);
-    ctx.lineTo(526, 510);
-    ctx.lineTo(535, 472);
-    ctx.lineTo(500, 464);
+    ctx.moveTo(238, 439);
+    ctx.lineTo(315, 439);
+    ctx.lineTo(339, 453);
+    ctx.lineTo(328, 467);
+    ctx.lineTo(308, 472);
+    ctx.lineTo(300, 508);
+    ctx.lineTo(263, 508);
+    ctx.lineTo(270, 472);
+    ctx.lineTo(235, 464);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = "rgba(114, 75, 47, 0.28)";
-    ctx.fillRect(518, 510, 93, 10);
+    ctx.fillStyle = "#563a27";
+    ctx.fillRect(248, 432, 86, 8);
+    ctx.fillStyle = "rgba(114, 75, 47, 0.38)";
+    ctx.fillRect(244, 508, 78, 10);
+    ctx.strokeStyle = "rgba(194, 143, 88, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(258, 515);
+    ctx.lineTo(310, 515);
+    ctx.stroke();
   }
 
   drawParticles(time) {
@@ -335,7 +509,7 @@ class CanvasRenderer {
       particle.x += Math.sin(time + particle.phase) * particle.drift / 120;
       if (particle.y < 115) {
         particle.y = 510;
-        particle.x = 630 + Math.random() * 300;
+        particle.x = 360 + Math.random() * 240;
       }
       const alpha = 0.3 + (Math.sin(time * 2 + particle.phase) + 1) * 0.27;
       ctx.fillStyle = `rgba(255, ${130 + Math.round(alpha * 80)}, 63, ${alpha})`;
@@ -716,8 +890,8 @@ const MECHANICAL_CONTROL_DOCK = Object.freeze({ x: 690, y: 420, width: 250, heig
 class CinderHearthLevel {
   constructor() {
     this.id = 1;
-    this.name = "Cinder Hearth";
-    this.description = "Align the living iris";
+    this.name = "The First Ember";
+    this.description = "Wake the first forge ember";
     this.state = {
       stage: 0,
       feedback: "Align the iris, then tap Space on the beat.",
@@ -842,13 +1016,13 @@ class CinderHearthLevel {
     const focusAccuracy = Math.round(Math.max(0, 1 - focusError / 0.3) * 100);
 
     renderer.fillRoundRect(38, 42, 390, 202, 16, "rgba(12, 9, 7, 0.84)");
-    renderer.text("CINDER HEARTH", 64, 72, {
+    renderer.text("THE FIRST EMBER", 64, 72, {
       size: 12, color: Palette.ember, weight: 750, align: "left", tracking: 2
     });
     renderer.text(`RESONANCE ${Math.min(this.state.stage + 1, this.targets.length)} / ${this.targets.length}`, 64, 105, {
       size: 20, color: Palette.text, weight: 700, align: "left", tracking: 1
     });
-    renderer.text("Align angle and focus, then tap on the beat.", 64, 137, {
+    renderer.text("A cold forge waits. Tune its iris, then catch the beat.", 64, 137, {
       size: 12, color: Palette.muted, align: "left"
     });
     renderer.text(this.state.feedback, 64, 174, {
@@ -864,23 +1038,23 @@ class CinderHearthLevel {
       align: "left",
       tracking: 0.5
     });
-    const aperture = { x: 785, y: 325, radius: 73 };
+    const aperture = { x: 480, y: 340, radius: 73 };
     const lightStrength = this.state.lightRemaining / this.lightDuration;
     const beamStrength = Math.max(0, (mechanics.shutterOpening - 0.18) / 0.82) * lightStrength;
     ctx.save();
     ctx.globalAlpha = beamStrength * (this.state.aligned ? 0.72 : 0.36);
-    const beam = ctx.createLinearGradient(aperture.x - aperture.radius, aperture.y, 512, 420);
-    beam.addColorStop(0, "rgba(255, 202, 104, 0.72)");
-    beam.addColorStop(0.55, "rgba(255, 116, 44, 0.25)");
-    beam.addColorStop(1, "rgba(255, 93, 33, 0)");
-    ctx.fillStyle = beam;
+    const link = ctx.createLinearGradient(532, 380, 692, 457);
+    link.addColorStop(0, "rgba(255, 202, 104, 0.9)");
+    link.addColorStop(0.7, "rgba(255, 116, 44, 0.52)");
+    link.addColorStop(1, "rgba(255, 93, 33, 0.08)");
+    ctx.strokeStyle = link;
+    ctx.lineWidth = 5;
+    ctx.shadowColor = "#ff8c35";
+    ctx.shadowBlur = 12;
     ctx.beginPath();
-    ctx.moveTo(aperture.x - aperture.radius, aperture.y - aperture.radius * 0.72);
-    ctx.lineTo(504, 356);
-    ctx.lineTo(504, 445);
-    ctx.lineTo(aperture.x - aperture.radius, aperture.y + aperture.radius * 0.72);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(aperture.x + aperture.radius * 0.7, aperture.y + aperture.radius * 0.72);
+    ctx.bezierCurveTo(585, 391, 639, 432, 692, 457);
+    ctx.stroke();
     ctx.restore();
 
     renderer.drawIris(
@@ -894,7 +1068,7 @@ class CinderHearthLevel {
       this.state.aligned
     );
     renderer.interaction("aperture", aperture.x - 49, aperture.y - 49, 98, 98, "Tap on beat");
-    renderer.text("CINDER-HEARTH IRIS", aperture.x, 225, {
+    renderer.text("FURNACE NODE 01", aperture.x, 425, {
       size: 10, color: Palette.ember, weight: 700, tracking: 1
     });
   }
@@ -1504,7 +1678,7 @@ class Game {
 
     renderer.fillRoundRect(dock.x, dock.y, dock.width, dock.height, 14, "rgba(12, 9, 7, 0.9)");
     renderer.panel(dock.x, dock.y, dock.width, dock.height, "rgba(35, 25, 19, 0.82)");
-    renderer.text("APERTURE", aperture.x, 449, {
+    renderer.text("NODE 02", aperture.x, 449, {
       size: 10,
       color: Palette.muted,
       weight: 700,
@@ -1522,6 +1696,20 @@ class Game {
       weight: 700,
       tracking: 1
     });
+
+    ctx.save();
+    const nodeLink = ctx.createLinearGradient(690, 457, aperture.x, aperture.y);
+    nodeLink.addColorStop(0, "rgba(255, 116, 44, 0.18)");
+    nodeLink.addColorStop(1, "rgba(255, 202, 104, 0.78)");
+    ctx.strokeStyle = nodeLink;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = "#ff8c35";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(690, 457);
+    ctx.lineTo(aperture.x, aperture.y);
+    ctx.stroke();
+    ctx.restore();
 
     renderer.drawIris(
       aperture.x,
@@ -1580,12 +1768,12 @@ class Game {
     const renderer = this.renderer;
     const ctx = renderer.context;
     const { rhythm } = this;
-    const x = 460;
+    const x = 545;
     const y = 42;
-    const width = 462;
+    const width = 377;
     const height = 210;
-    const trackLeft = 510;
-    const trackRight = 872;
+    const trackLeft = x + 36;
+    const trackRight = x + width - 36;
     const trackCenter = (trackLeft + trackRight) / 2;
     const trackHalfWidth = (trackRight - trackLeft) / 2;
     const perfectWidth = trackHalfWidth * rhythm.perfectWindow / (rhythm.beatDuration / 2);
