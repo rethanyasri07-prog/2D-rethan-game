@@ -861,7 +861,7 @@ class RhythmClock {
     const nextBeatIndex = Math.floor(this.elapsed / this.beatDuration);
     while (this.beatIndex < nextBeatIndex) {
       this.beatIndex += 1;
-      audio.playBeat(this.beatIndex % 4 === 0);
+      audio.playBeat(this.beatIndex % 3 === 0);
     }
   }
 
@@ -870,6 +870,10 @@ class RhythmClock {
     return phase <= this.beatDuration / 2
       ? phase
       : phase - this.beatDuration;
+  }
+
+  get nearestBeatIndex() {
+    return Math.round(this.elapsed / this.beatDuration);
   }
 
   judge() {
@@ -894,155 +898,186 @@ class CinderHearthLevel {
     this.description = "Wake the first forge ember";
     this.state = {
       stage: 0,
-      feedback: "Align the iris, then tap Space on the beat.",
+      feedback: "Turn Node 01, focus Node 02, then open the shutter.",
       aligned: false,
-      holdTime: 0,
       lightRemaining: 0,
       judgement: "",
       judgementRemaining: 0,
       attempts: 0,
-      score: 0
+      score: 0,
+      patternHits: 0,
+      feedbackRemaining: 0,
+      captured: false
     };
-    this.lightDuration = 1.8;
-    this.targets = [
-      { rotation: 0.86, focus: 0.28 },
-      { rotation: 3.72, focus: 0.68 },
-      { rotation: 5.31, focus: 0.43 }
-    ];
+    this.lightDuration = 3.6;
+    this.captureTarget = { x: 630, y: 340, rotation: 0.86, focus: 0.65 };
+    this.pattern = ["TAP", "REST", "TAP"];
   }
 
   reset(game) {
     this.state.stage = 0;
-    this.state.feedback = "Align the iris, then tap Space on the beat.";
+    this.state.feedback = "Turn Node 01, focus Node 02, then open the shutter.";
     this.state.aligned = false;
-    this.state.holdTime = 0;
     this.state.lightRemaining = 0;
     this.state.judgement = "";
     this.state.judgementRemaining = 0;
     this.state.attempts = 0;
     this.state.score = 0;
+    this.state.patternHits = 0;
+    this.state.feedbackRemaining = 0;
+    this.state.captured = false;
     game.setApertureRotation(0);
     game.setShutterOpening(0.18);
     game.setFocus(0.5);
   }
 
+  alignment(game) {
+    const angleError = Math.abs(Math.atan2(
+      Math.sin(game.mechanics.apertureRotation - this.captureTarget.rotation),
+      Math.cos(game.mechanics.apertureRotation - this.captureTarget.rotation)
+    ));
+    const focusError = Math.abs(game.mechanics.focus - this.captureTarget.focus);
+    return {
+      angleError,
+      focusError,
+      rotationAligned: angleError <= 0.12,
+      focusAligned: focusError <= 0.045,
+      shutterOpen: game.mechanics.shutterOpening >= 0.78
+    };
+  }
+
+  resetPattern(game) {
+    this.state.patternHits = 0;
+    this.state.lightRemaining = 0;
+    game.setShutterOpening(0.18);
+  }
+
   interact(id, game) {
-    if (id !== "aperture") return;
-    const { grade } = game.rhythm.judge();
+    if (id !== "aperture" || this.state.captured) return;
+    const timingGrade = game.rhythm.judge().grade;
+    const beatSlot = game.rhythm.nearestBeatIndex % this.pattern.length;
+    const restStep = beatSlot === 1;
+    const missingFirstTap = beatSlot === 2 && this.state.patternHits === 0;
+    const wrongPatternStep = restStep || missingFirstTap;
+    const grade = wrongPatternStep ? "miss" : timingGrade;
     this.state.attempts += 1;
     this.state.judgement = grade;
     this.state.judgementRemaining = 0.9;
+    this.state.feedbackRemaining = 1.5;
     this.state.score += grade === "perfect" ? 100 : grade === "good" ? 65 : 0;
     game.audio.playTimingFeedback(grade);
 
     if (grade === "miss") {
-      this.state.feedback = "MISS — catch the next beat.";
+      this.resetPattern(game);
+      this.state.feedback = wrongPatternStep
+        ? restStep
+          ? "REST on beat 2. Restart with TAP on beat 1."
+          : "Start with TAP on beat 1, then REST and TAP."
+        : "MISS — reopen the shutter and restart TAP · REST · TAP.";
       return;
     }
 
-    this.state.lightRemaining = this.lightDuration;
-    this.state.holdTime = 0;
-    game.setShutterOpening(1);
-    this.state.feedback = grade === "perfect"
-      ? "PERFECT — the aperture catches a bright ember!"
-      : "GOOD — the aperture catches the ember.";
+    const { rotationAligned, focusAligned, shutterOpen } = this.alignment(game);
+    if (!rotationAligned || !focusAligned || !shutterOpen) {
+      this.resetPattern(game);
+      this.state.feedback = !rotationAligned
+        ? "Turn Node 01 until its blade tick meets the target."
+        : !focusAligned
+          ? "Tune Node 02 until the focus marker meets its notch."
+          : "Open the shutter with X or its slider before the pattern.";
+      return;
+    }
+
+    if (beatSlot === 0) {
+      this.state.patternHits = 1;
+      this.state.lightRemaining = this.lightDuration;
+      this.state.feedback = "TAP caught. Hold REST, then TAP on beat 3.";
+      return;
+    }
+
+    if (beatSlot === 2 && this.state.patternHits === 1 && this.state.lightRemaining > 0) {
+      this.state.patternHits = 2;
+      this.state.captured = true;
+      this.state.stage = 1;
+      this.state.feedback = "Silhouette captured — the first ember is yours!";
+      game.completeLevel();
+    }
   }
 
   update(deltaSeconds, input, game) {
-    const target = this.targets[this.state.stage];
-    if (!target) return;
+    if (this.state.captured) return;
 
     this.state.judgementRemaining = Math.max(0, this.state.judgementRemaining - deltaSeconds);
+    this.state.feedbackRemaining = Math.max(0, this.state.feedbackRemaining - deltaSeconds);
     const lightWasActive = this.state.lightRemaining > 0;
     this.state.lightRemaining = Math.max(0, this.state.lightRemaining - deltaSeconds);
     if (lightWasActive && this.state.lightRemaining === 0) {
-      this.state.holdTime = 0;
-      game.setShutterOpening(0.18);
-      this.state.feedback = "The light faded — catch another beat.";
+      this.resetPattern(game);
+      this.state.feedback = "Light faded. Reopen the shutter and restart the pattern.";
+      this.state.feedbackRemaining = 1.5;
     }
 
-    const angleError = Math.abs(Math.atan2(
-      Math.sin(game.mechanics.apertureRotation - target.rotation),
-      Math.cos(game.mechanics.apertureRotation - target.rotation)
-    ));
-    const focusError = Math.abs(game.mechanics.focus - target.focus);
-    const rotationAligned = angleError <= 0.12;
-    const focusAligned = focusError <= 0.045;
-    const irisOpen = game.mechanics.shutterOpening >= 0.78;
-    const geometryAligned = rotationAligned && focusAligned;
-    this.state.aligned = geometryAligned && irisOpen && this.state.lightRemaining > 0;
-
-    if (this.state.aligned) {
-      this.state.holdTime += deltaSeconds;
-      this.state.feedback = "Hold steady... the ember is catching.";
-      if (this.state.holdTime >= 0.8) {
-        this.state.stage += 1;
-        this.state.holdTime = 0;
-        this.state.lightRemaining = 0;
-        this.state.aligned = false;
-        if (this.state.stage >= this.targets.length) {
-          game.completeLevel();
-          return;
-        }
-        game.setShutterOpening(0.18);
-        this.state.feedback = "A new resonance — tune the iris again.";
-      }
-      return;
-    }
-
-    this.state.holdTime = 0;
-    if (!geometryAligned) {
+    const { angleError, focusError, rotationAligned, focusAligned, shutterOpen } = this.alignment(game);
+    this.state.aligned = rotationAligned && focusAligned && shutterOpen && this.state.lightRemaining > 0;
+    if (this.state.feedbackRemaining <= 0) {
       if (!rotationAligned) {
         this.state.feedback = angleError < 0.5
-          ? "Almost there — make a fine rotation."
-          : "Rotate the iris toward the hearth's mark.";
+          ? "Almost aligned — fine-tune Node 01."
+          : "Rotate Node 01 toward the marked blade tick.";
+      } else if (!focusAligned) {
+        this.state.feedback = game.mechanics.focus < this.captureTarget.focus
+          ? "Node 02 is soft — raise the furnace focus."
+          : "Node 02 is tight — lower the furnace focus.";
+      } else if (!shutterOpen) {
+        this.state.feedback = "Hold X or drag the shutter slider open.";
+      } else if (this.state.patternHits === 0) {
+        this.state.feedback = "Follow the pattern: TAP · REST · TAP.";
       } else {
-        this.state.feedback = game.mechanics.focus < target.focus
-          ? "Focus is too soft — raise the focus."
-          : "Focus is too tight — lower the focus.";
+        this.state.feedback = "Light is fading — finish the pattern with TAP on beat 3.";
       }
-    } else if (this.state.lightRemaining <= 0 && this.state.judgementRemaining <= 0) {
-      this.state.feedback = "Alignment found — tap Space or the iris on the beat.";
-    } else if (this.state.lightRemaining > 0 && !irisOpen) {
-      this.state.feedback = "Open the shutter to let the ember through.";
     }
   }
 
   render(renderer, game) {
-    const target = this.targets[this.state.stage];
     const { context: ctx } = renderer;
     const mechanics = game.mechanics;
-    const focusError = target ? Math.abs(mechanics.focus - target.focus) : 0;
+    const { angleError, focusError, rotationAligned, focusAligned, shutterOpen } = this.alignment(game);
     const focusAccuracy = Math.round(Math.max(0, 1 - focusError / 0.3) * 100);
+    const bladeAccuracy = Math.round(Math.max(0, 1 - angleError / Math.PI) * 100);
+    const geometryAligned = rotationAligned && focusAligned;
 
     renderer.fillRoundRect(38, 42, 390, 202, 16, "rgba(12, 9, 7, 0.84)");
     renderer.text("THE FIRST EMBER", 64, 72, {
       size: 12, color: Palette.ember, weight: 750, align: "left", tracking: 2
     });
-    renderer.text(`RESONANCE ${Math.min(this.state.stage + 1, this.targets.length)} / ${this.targets.length}`, 64, 105, {
-      size: 20, color: Palette.text, weight: 700, align: "left", tracking: 1
+    renderer.text("OBJECTIVE 01  /  CAPTURE THE SHADOW", 64, 105, {
+      size: 14, color: Palette.text, weight: 700, align: "left", tracking: 0.5
     });
-    renderer.text("A cold forge waits. Tune its iris, then catch the beat.", 64, 137, {
-      size: 12, color: Palette.muted, align: "left"
+    renderer.text("NODE 01  Q/E BLADES   ·   NODE 02  V/C FOCUS", 64, 137, {
+      size: 10, color: Palette.muted, align: "left", tracking: 0.4
     });
-    renderer.text(this.state.feedback, 64, 174, {
-      size: 12,
+    renderer.text("HOLD X TO OPEN  ·  Z CLOSES THE SHUTTER", 64, 158, {
+      size: 10, color: Palette.muted, align: "left", tracking: 0.35
+    });
+    renderer.text(this.state.feedback, 64, 185, {
+      size: 11,
       color: this.state.aligned ? "#ffd078" : Palette.text,
       weight: this.state.aligned ? 700 : 500,
       align: "left"
     });
-    renderer.text(`FOCUS ACCURACY  ${focusAccuracy}%`, 64, 211, {
-      size: 11,
-      color: focusAccuracy >= 90 ? "#ffd078" : Palette.muted,
+    renderer.text(`BLADE ALIGN  ${bladeAccuracy}%     FOCUS  ${focusAccuracy}%`, 64, 218, {
+      size: 10,
+      color: geometryAligned ? "#ffd078" : Palette.muted,
       weight: 650,
       align: "left",
-      tracking: 0.5
+      tracking: 0.4
     });
     const aperture = { x: 480, y: 340, radius: 73 };
     const lightStrength = this.state.lightRemaining / this.lightDuration;
     const beamStrength = Math.max(0, (mechanics.shutterOpening - 0.18) / 0.82) * lightStrength;
+
     ctx.save();
-    ctx.globalAlpha = beamStrength * (this.state.aligned ? 0.72 : 0.36);
+    ctx.globalAlpha = 0.18 + beamStrength * 0.82;
     const link = ctx.createLinearGradient(532, 380, 692, 457);
     link.addColorStop(0, "rgba(255, 202, 104, 0.9)");
     link.addColorStop(0.7, "rgba(255, 116, 44, 0.52)");
@@ -1057,6 +1092,23 @@ class CinderHearthLevel {
     ctx.stroke();
     ctx.restore();
 
+    ctx.save();
+    ctx.globalAlpha = beamStrength * (geometryAligned ? 0.9 : 0.22);
+    const captureBeam = ctx.createLinearGradient(530, 340, this.captureTarget.x - 26, this.captureTarget.y);
+    captureBeam.addColorStop(0, "rgba(255, 220, 135, 0.75)");
+    captureBeam.addColorStop(1, "rgba(255, 130, 45, 0.08)");
+    ctx.strokeStyle = captureBeam;
+    ctx.lineWidth = 2 + (1 - focusAccuracy / 100) * 12;
+    ctx.shadowColor = "#ff9a3c";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(530, 340);
+    ctx.lineTo(this.captureTarget.x - 25, this.captureTarget.y);
+    ctx.stroke();
+    ctx.restore();
+
+    this.renderSilhouette(ctx, focusAccuracy, geometryAligned && shutterOpen);
+
     renderer.drawIris(
       aperture.x,
       aperture.y,
@@ -1067,10 +1119,89 @@ class CinderHearthLevel {
       game.lastTime / 1000,
       this.state.aligned
     );
+    const markerX = aperture.x + Math.cos(this.captureTarget.rotation) * (aperture.radius + 6);
+    const markerY = aperture.y + Math.sin(this.captureTarget.rotation) * (aperture.radius + 6);
+    ctx.save();
+    ctx.fillStyle = "#ffe08a";
+    ctx.shadowColor = Palette.ember;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(markerX, markerY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     renderer.interaction("aperture", aperture.x - 49, aperture.y - 49, 98, 98, "Tap on beat");
     renderer.text("FURNACE NODE 01", aperture.x, 425, {
       size: 10, color: Palette.ember, weight: 700, tracking: 1
     });
+  }
+
+  renderSilhouette(ctx, focusAccuracy, aligned) {
+    const { x, y } = this.captureTarget;
+    ctx.save();
+    ctx.translate(x, y);
+
+    ctx.strokeStyle = aligned ? "#ffd078" : "rgba(255, 154, 60, 0.52)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 39, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#0b0908";
+    ctx.beginPath();
+    ctx.arc(0, -25, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-10, -15);
+    ctx.lineTo(7, -16);
+    ctx.lineTo(13, 1);
+    ctx.lineTo(8, 11);
+    ctx.lineTo(-8, 11);
+    ctx.lineTo(-14, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-9, -11);
+    ctx.lineTo(-20, -3);
+    ctx.lineTo(-15, 5);
+    ctx.lineTo(-9, 1);
+    ctx.moveTo(7, -11);
+    ctx.lineTo(17, -19);
+    ctx.lineTo(22, -15);
+    ctx.lineTo(12, -3);
+    ctx.moveTo(-6, 9);
+    ctx.lineTo(-11, 25);
+    ctx.lineTo(-5, 26);
+    ctx.lineTo(1, 12);
+    ctx.moveTo(3, 10);
+    ctx.lineTo(7, 25);
+    ctx.lineTo(13, 23);
+    ctx.lineTo(9, 8);
+    ctx.strokeStyle = "#0b0908";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    ctx.strokeStyle = "#090807";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(19, -20);
+    ctx.lineTo(24, -31);
+    ctx.stroke();
+    ctx.fillStyle = "#090807";
+    ctx.fillRect(19, -35, 12, 6);
+    ctx.restore();
+
+    const labelColor = aligned && focusAccuracy >= 85 ? "#ffd078" : Palette.muted;
+    ctx.save();
+    ctx.fillStyle = labelColor;
+    ctx.font = "700 9px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(this.state.captured ? "CAPTURED" : "SHADOW TARGET", x, y - 51);
+    ctx.restore();
   }
 }
 
@@ -1451,7 +1582,7 @@ class Game {
         this.renderPauseOverlay();
         break;
       case GameState.LEVEL_COMPLETE:
-        this.renderResult("APERTURE STABILIZED", "The level is complete.", "Next level", "next");
+        this.renderResult("SILHOUETTE CAPTURED", "The first ember is yours.", "Next level", "next");
         break;
       case GameState.GAME_OVER:
         this.renderResult("THE EMBER FADES", "This run has ended.", "Retry level", "retry");
@@ -1581,14 +1712,15 @@ class Game {
     });
 
     const instructions = [
-      ["ROTATE", "Hold Q / E to rotate the shutter blades, or drag the iris."],
-      ["FOCUS", "Hold V / C to soften or sharpen focus, or drag its slider."],
-      ["RHYTHM", "Tap Space or click the iris when the moving marker hits center."],
-      ["ALIGN", "Tap on-beat to flare the aperture, then stay aligned as its light fades."],
+      ["NODE 01", "Hold Q / E to turn the shutter blades toward the gold rim marker."],
+      ["NODE 02", "Hold V / C to focus furnace light until the slider meets its gold notch."],
+      ["SHUTTER", "Hold X to open, Z to close, or drag the shutter slider."],
+      ["RHYTHM", "Follow TAP · REST · TAP. Press Space or click the iris on TAP beats."],
+      ["OBJECTIVE", "Aim both nodes at the shadow, keep the shutter open, and finish before light fades."],
       ["PAUSE", "Press Escape at any time to pause or return to the menu."],
     ];
     instructions.forEach(([heading, description], index) => {
-      const y = 190 + index * 50;
+      const y = 180 + index * 46;
       this.renderer.text(heading, 142, y, {
         size: 13,
         color: Palette.ember,
@@ -1678,13 +1810,13 @@ class Game {
 
     renderer.fillRoundRect(dock.x, dock.y, dock.width, dock.height, 14, "rgba(12, 9, 7, 0.9)");
     renderer.panel(dock.x, dock.y, dock.width, dock.height, "rgba(35, 25, 19, 0.82)");
-    renderer.text("NODE 02", aperture.x, 449, {
+    renderer.text("NODE 01", aperture.x, 449, {
       size: 10,
       color: Palette.muted,
       weight: 700,
       tracking: 1
     });
-    renderer.text("FOCUS", focus.x, 449, {
+    renderer.text("NODE 02", focus.x, 449, {
       size: 10,
       color: Palette.muted,
       weight: 700,
@@ -1698,7 +1830,7 @@ class Game {
     });
 
     ctx.save();
-    const nodeLink = ctx.createLinearGradient(690, 457, aperture.x, aperture.y);
+    const nodeLink = ctx.createLinearGradient(690, 457, focus.x, focus.y);
     nodeLink.addColorStop(0, "rgba(255, 116, 44, 0.18)");
     nodeLink.addColorStop(1, "rgba(255, 202, 104, 0.78)");
     ctx.strokeStyle = nodeLink;
@@ -1707,7 +1839,7 @@ class Game {
     ctx.shadowBlur = 8;
     ctx.beginPath();
     ctx.moveTo(690, 457);
-    ctx.lineTo(aperture.x, aperture.y);
+    ctx.lineTo(focus.x, focus.y);
     ctx.stroke();
     ctx.restore();
 
@@ -1734,6 +1866,16 @@ class Game {
     ctx.moveTo(focus.left, focus.y);
     ctx.lineTo(focus.right, focus.y);
     ctx.stroke();
+    const targetFocus = this.currentLevel?.captureTarget?.focus;
+    if (Number.isFinite(targetFocus)) {
+      const targetX = focus.left + targetFocus * (focus.right - focus.left);
+      ctx.strokeStyle = "#ffe08a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(targetX, focus.y - 10);
+      ctx.lineTo(targetX, focus.y + 10);
+      ctx.stroke();
+    }
     const focusX = focus.left + this.mechanics.focus * (focus.right - focus.left);
     ctx.fillStyle = Palette.ember;
     ctx.beginPath();
@@ -1787,6 +1929,10 @@ class Game {
     const attempts = this.currentLevel?.state?.attempts ?? 0;
     const score = this.currentLevel?.state?.score ?? 0;
     const accuracy = attempts ? `${Math.round(score / attempts)}%` : "--";
+    const levelState = this.currentLevel?.state;
+    const pattern = this.currentLevel?.pattern ?? ["TAP", "REST", "TAP"];
+    const beatSlot = rhythm.nearestBeatIndex % pattern.length;
+    const patternHits = levelState?.patternHits ?? 0;
 
     renderer.fillRoundRect(x, y, width, height, 16, "rgba(12, 9, 7, 0.84)");
     renderer.text("RHYTHM", x + 24, y + 29, {
@@ -1822,32 +1968,61 @@ class Game {
     ctx.fill();
     ctx.restore();
 
-    renderer.text("TAP AT THE CENTER MARK", trackCenter, y + 91, {
+    renderer.text("PATTERN", x + 24, y + 91, {
       size: 9,
-      color: Palette.muted,
+      color: Palette.ember,
       weight: 650,
+      align: "left",
       tracking: 1
     });
-    renderer.text("LIGHT", x + 24, y + 123, {
+    renderer.text(`${patternHits}/2 COMPLETE`, x + 24, y + 108, {
+      size: 9,
+      color: Palette.muted,
+      align: "left"
+    });
+    pattern.forEach((step, index) => {
+      const stepX = x + 140 + index * 70;
+      const current = index === beatSlot;
+      const complete = index === 0 && patternHits > 0;
+      renderer.fillRoundRect(
+        stepX - 28,
+        y + 82,
+        56,
+        34,
+        7,
+        complete ? "rgba(255, 154, 60, 0.28)" : current ? "rgba(255, 208, 120, 0.2)" : "#17110d"
+      );
+      ctx.strokeStyle = current ? "#ffd078" : "rgba(255, 173, 91, 0.24)";
+      ctx.lineWidth = current ? 1.5 : 1;
+      renderer.roundRect(stepX - 28, y + 82, 56, 34, 7);
+      ctx.stroke();
+      renderer.text(step, stepX, y + 104, {
+        size: 9,
+        color: current ? "#ffe08a" : Palette.muted,
+        weight: current ? 750 : 600,
+        tracking: 0.5
+      });
+    });
+
+    renderer.text("LIGHT", x + 24, y + 141, {
       size: 9,
       color: lightRatio > 0 ? Palette.ember : Palette.muted,
       weight: 700,
       align: "left",
       tracking: 1
     });
-    renderer.fillRoundRect(x + 76, y + 111, width - 100, 14, 6, "#17110d");
+    renderer.fillRoundRect(x + 76, y + 129, width - 100, 14, 6, "#17110d");
     if (lightRatio > 0) {
-      renderer.fillRoundRect(x + 78, y + 113, (width - 104) * lightRatio, 10, 4, Palette.ember);
+      renderer.fillRoundRect(x + 78, y + 131, (width - 104) * lightRatio, 10, 4, Palette.ember);
     }
 
-    const levelState = this.currentLevel?.state;
     const judgement = levelState?.judgement;
     const judgementVisible = judgement && levelState.judgementRemaining > 0;
     if (judgementVisible) {
       const judgementColors = { perfect: "#ffe08a", good: "#ffad5b", miss: "#ed6c51" };
       ctx.save();
       ctx.globalAlpha = Math.min(1, levelState.judgementRemaining / 0.25);
-      renderer.text(judgement.toUpperCase(), x + 24, y + 160, {
+      renderer.text(judgement.toUpperCase(), x + 24, y + 168, {
         size: 13,
         color: judgementColors[judgement],
         weight: 800,
@@ -1856,13 +2031,13 @@ class Game {
       });
       ctx.restore();
     }
-    renderer.text(levelState?.feedback ?? "", x + width - 22, y + 160, {
+    renderer.text(levelState?.feedback ?? "", x + width - 22, y + 168, {
       size: 10,
       color: levelState?.aligned ? "#ffd078" : Palette.muted,
       weight: 550,
       align: "right"
     });
-    renderer.text("SPACE / CLICK APERTURE", x + width / 2, y + 190, {
+    renderer.text("SPACE / CLICK ON TAP BEATS", x + width / 2, y + 190, {
       size: 9,
       color: Palette.muted,
       tracking: 0.7
